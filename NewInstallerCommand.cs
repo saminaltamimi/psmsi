@@ -109,6 +109,17 @@ namespace PSMSI
                 OutputDirectory.Create();
             }
 
+            // Report the pinned WiX toolset version and warn on drift (issue #10).
+            if (!Wix.WixToolset.VerifyPinnedVersion(out var wixVersion))
+            {
+                WriteWarning($"Bundled WiX toolset version '{wixVersion ?? "unknown"}' does not match the " +
+                             $"pinned version '{Wix.WixToolset.PinnedVersion}'. See docs/WIX-VERSION.md.");
+            }
+            else
+            {
+                WriteVerbose($"Using pinned WiX toolset {wixVersion}.");
+            }
+
             var wxsFile = Path.Combine(OutputDirectory.FullName, $"{ProductName}.{Version}.{Platform}.wxs");
 
             var generator = new WixXmlGenerator();
