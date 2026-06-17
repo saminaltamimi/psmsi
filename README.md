@@ -181,6 +181,55 @@ New-InstallerDirectory -DirectoryName "My First Product" -Content {
 }
 ```
 
+### Recursive Harvesting
+
+Point `New-InstallerFile` at a directory with `-Recurse` to harvest every file (a component per file) and mirror the sub-directory structure, instead of enumerating large trees by hand. The harvested contents are added into the surrounding `Content` block.
+
+```powershell
+New-InstallerDirectory -DirectoryName "My App" -Content {
+    New-InstallerFile -Source .\payload -Recurse
+}
+```
+
+## 64-bit Installers
+
+Pass `-Platform x64` (or `ia64`/`intel64`) to `New-Installer` to build a 64-bit package. Components are marked `Win64="yes"` so files land in the real 64-bit locations (e.g. `ProgramFiles64Folder`) instead of being redirected to the 32-bit view.
+
+```powershell
+New-Installer -ProductName "My App" -UpgradeCode '...' -Platform x64 -RequiresElevation -Content {
+    New-InstallerDirectory -PredefinedDirectory "ProgramFiles64Folder" -Content {
+        New-InstallerDirectory -DirectoryName "My App" -Content { New-InstallerFile -Source .\app.exe }
+    }
+} -OutputDirectory .\output
+```
+
+## Transforms (.mst)
+
+Use `New-InstallerTransform` to capture the difference between two MSIs as a Windows Installer transform (`.mst`), for shipping localized or customized variants of a base package. Build the base and the variant with the **same** `-ProductId`, then diff them:
+
+```powershell
+New-InstallerTransform -BaseMsi .\output\App.msi -TargetMsi .\output-fr\App.msi -OutputFile .\fr-FR.mst
+```
+
+Apply the transform at install time:
+
+```text
+msiexec /i "App.msi" TRANSFORMS=fr-FR.mst
+```
+
+See [examples/19-harvest-x64-transform.ps1](examples/19-harvest-x64-transform.ps1).
+
+## Testing
+
+A Pester (v5) harness under `Tests/` validates that the module imports and that the core authoring paths (build, harvesting, 64-bit marking, transforms) produce real MSIs. Run it against a build with:
+
+```powershell
+$env:PSMSI_MODULE = ".\bin\Release\netstandard2.0\PSMSI.psd1"
+Invoke-Pester -Path .\Tests
+```
+
+The `Test` GitHub Actions workflow runs this harness on every push and pull request.
+
 ## Shortcuts
 
 Shortcuts can be defined for installers using `New-InstallerShortcut`. You will define where the shortcut is located using `New-InstallerDirectory` and reference a file by Id.&#x20;

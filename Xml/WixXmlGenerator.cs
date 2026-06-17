@@ -244,10 +244,34 @@ namespace PSMSI.Xml
                     new XAttribute("Compressed", "yes"),
                     new XAttribute("Checksum", "yes")));
 
+            MarkWin64(componentXml, installer);
+
             var componentRefXml = new XElement(wixNamespace + "ComponentRef", new XAttribute("Id", componentId));
 
             parentDirectory.Add(componentXml);
             featureNode.Add(componentRefXml);
+        }
+
+        private static bool IsWin64(string platform)
+        {
+            switch ((platform ?? string.Empty).ToLowerInvariant())
+            {
+                case "x64":
+                case "ia64":
+                case "intel64":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>Marks a component 64-bit when the installer targets a 64-bit platform (issue #11).</summary>
+        private static void MarkWin64(XElement component, Models.Installer installer)
+        {
+            if (IsWin64(installer.Platform))
+            {
+                component.Add(new XAttribute("Win64", "yes"));
+            }
         }
 
         private void GenerateShortcutXml(Models.Shortcut shortcut, Models.Installer installer, XElement productNode, XElement featureNode, XElement parentDirectory)
@@ -315,6 +339,8 @@ namespace PSMSI.Xml
                     new XAttribute("Value", "1"),
                     new XAttribute("KeyPath", "yes"))
                 );
+
+            MarkWin64(componentXml, installer);
 
             var componentRefXml = new XElement(wixNamespace + "ComponentRef", new XAttribute("Id", componentId));
 
