@@ -21,5 +21,11 @@ namespace PSMSI.Models
         public FileInfo AddRemoveProgramsIcon { get; set; }
         public CustomAction[] CustomActions { get; set; }
         public string ProductId { get; set; } = "*";
+
+        /// <summary>Launch conditions checked before any install change (issue #5).</summary>
+        public Condition[] LaunchConditions { get; set; }
+
+        /// <summary>Public properties for command-line / silent installs (issue #6).</summary>
+        public Property[] Properties { get; set; }
     }
 }

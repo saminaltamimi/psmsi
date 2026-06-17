@@ -21,10 +21,15 @@ namespace PSMSI.Wix
                 throw new Exception($"File does not exist: {candleexe}");
             }
 
+            // WixUtilExtension is always loaded; callers can add more (e.g. WixFirewallExtension).
+            var extensions = new List<string> { "WixUtilExtension.dll" };
+            if (options.Extensions != null) extensions.AddRange(options.Extensions);
+            var extArgs = string.Join(" ", extensions.ConvertAll(e => $"-ext {e}"));
+
             var process = new Process();
             process.StartInfo = new ProcessStartInfo();
             process.StartInfo.FileName = candleexe;
-            process.StartInfo.Arguments = $"\"{options.WxsFile}\" -out \"{options.WxsObjFile}\" -ext WixUtilExtension.dll";
+            process.StartInfo.Arguments = $"\"{options.WxsFile}\" -out \"{options.WxsObjFile}\" {extArgs}";
             process.StartInfo.RedirectStandardOutput = true;
             process.StartInfo.RedirectStandardError = true;
             process.StartInfo.UseShellExecute = false;
@@ -47,5 +52,8 @@ namespace PSMSI.Wix
     {
         public string WxsFile { get; set; }
         public string WxsObjFile { get; set; }
+
+        /// <summary>Additional WiX extensions to load (e.g. "WixFirewallExtension.dll").</summary>
+        public List<string> Extensions { get; set; }
     }
 }

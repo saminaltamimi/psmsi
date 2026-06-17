@@ -204,7 +204,7 @@ New-InstallerDirectory -PredefinedDirectory "DesktopFolder" -Content {
 You can set the working directory of a shortcut by specifying the ID of the folder. The below example sets the working directory to the installation directory's ID.&#x20;
 
 ```powershell
-New-Installer -ProductName "MyImage" -UpgradeCode (New-Guid) -Version 1.0.0 -Content {
+New-Installer -ProductName "MyImage" -UpgradeCode '8c4d2e07-9f13-4a26-b5e8-1d0a6f73c2bb' -Version 1.0.0 -Content {
     New-InstallerDirectory -PredefinedDirectoryName ProgramFilesFolder -Content {
         New-InstallerDirectory -DirectoryName 'MyDir' -Id 'MyDir' -Content {
             New-InstallerFile -Id 'Image' -Source 'services.png'
@@ -215,6 +215,62 @@ New-Installer -ProductName "MyImage" -UpgradeCode (New-Guid) -Version 1.0.0 -Con
     }    
 } -OutputDirectory .\installer -RequiresElevation
 ```
+
+## Launch Conditions
+
+Use `New-InstallerCondition` to block an install up front when the environment is unsupported, so it fails fast with a clear message instead of part way through the transaction. Pass the result(s) to the `-LaunchCondition` parameter of `New-Installer`. The expression must be **true** for the install to proceed.
+
+```powershell
+$conditions = @(
+    New-InstallerCondition 'VersionNT >= 603' 'This product requires Windows 8.1 / Server 2012 R2 or later.'
+    New-InstallerCondition 'VersionNT64' 'This product requires a 64-bit version of Windows.'
+)
+
+New-Installer -ProductName "My App" -UpgradeCode '4d6e1f08-2a39-4b57-8c14-9e0a5d7b62f1' -LaunchCondition $conditions -Content {
+    # ...
+} -OutputDirectory .\output
+```
+
+Common MSI properties for conditions: `VersionNT` (OS version ×100, e.g. `603` = 8.1, `1000` = 10/11), `VersionNT64` (set on 64-bit Windows), `Privileged`, and `Installed`. See [examples/16-launch-condition.ps1](examples/16-launch-condition.ps1).
+
+## Public Properties (Silent Installs)
+
+Use `New-InstallerProperty` to declare **public** properties (uppercase) that can be set on the msiexec command line for silent / MECM / Intune deployment. Pass them to the `-Property` parameter of `New-Installer`.
+
+```powershell
+$properties = @(
+    New-InstallerProperty -Name 'INSTALLSCOPE' -Value 'machine'   # default when not supplied
+    New-InstallerProperty -Name 'LICENSEKEY' -Secure
+)
+
+New-Installer -ProductName "My App" -UpgradeCode '4d6e1f08-2a39-4b57-8c14-9e0a5d7b62f1' -RequiresElevation -Property $properties -Content {
+    # ...
+} -OutputDirectory .\output
+```
+
+The package can then be installed unattended:
+
+```text
+msiexec /i "My App.1.0.0.x86.msi" /qn INSTALLSCOPE=machine LICENSEKEY=ABC-123
+```
+
+Use `-Secure` for any property read during the elevated (deferred) part of the install — it is added to `SecureCustomProperties` so it crosses the privilege boundary on a per-machine silent install. See [examples/17-public-property.ps1](examples/17-public-property.ps1).
+
+## Firewall Rules
+
+Use `New-InstallerFirewallException` to open a Windows Firewall rule on install (removed on uninstall) via the WiX Firewall extension. Scope the rule by port (with protocol) or by program. Place it inside a `Content` block; requires a per-machine install.
+
+```powershell
+New-InstallerDirectory -DirectoryName "My App" -Content {
+    New-InstallerFirewallException -Name 'My App HTTPS' -Port '8443' -Protocol tcp -Scope any -Profile all
+}
+```
+
+`-Profile` accepts `all`/`domain`/`private`/`public`; `-Scope` accepts `any`/`localSubnet`; `-IgnoreFailure` lets the install continue if the rule cannot be created. The pinned WiX v3 firewall extension authors **inbound** rules only (outbound rules require WiX v4). See [examples/18-firewall-exception.ps1](examples/18-firewall-exception.ps1).
+
+## Build Correctness
+
+PSMSI authors deterministic, content-hashed component GUIDs (derived from the upgrade code and install location) so they stay constant across versions — a requirement for upgrade, patch and repair to work. Always pass a **static** `-UpgradeCode` (never `New-Guid` per build). `New-Installer` emits an explicit `MajorUpgrade` (block downgrades, allow same-version reinstall, `RemoveExistingProducts` scheduled `afterInstallValidate`), and light-time ICE validation — including ICE38/ICE57 for per-user keypath correctness — is run rather than suppressed.
 
 ## User Interfaces
 
