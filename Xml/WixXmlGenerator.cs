@@ -87,6 +87,14 @@ namespace PSMSI.Xml
                 productNode.Add(new XElement(wixNamespace + "Property", new XAttribute("Id", "ARPPRODUCTICON"), new XAttribute("Value", iconId)));
             }
 
+            // MsiLogging policy (issue #9): emit a verbose log automatically (equivalent to /l*v).
+            if (installer.MsiLogging)
+            {
+                productNode.Add(new XElement(wixNamespace + "Property",
+                    new XAttribute("Id", "MsiLogging"),
+                    new XAttribute("Value", "voicewarmupx")));
+            }
+
             if (installer.CustomActions != null)
             {
                 var installExecuteNode = new XElement(wixNamespace + "InstallExecuteSequence");
@@ -95,19 +103,54 @@ namespace PSMSI.Xml
                 string previousInstallActionId = null;
                 foreach (var customAction in installer.CustomActions)
                 {
+                    // Base PowerShell.exe arguments. ExecutionPolicy is NO LONGER hardcoded to
+                    // Bypass (issue #9); it comes from the action (default RemoteSigned) so signed
+                    // script policy is honoured under WDAC / Constrained Language Mode.
                     if (string.IsNullOrEmpty(customAction.Arguments))
                     {
-                        customAction.Arguments = "-NoProfile -WindowStyle Hidden -NonInteractive  -InputFormat None -ExecutionPolicy Bypass";
+                        customAction.Arguments = "-NoProfile -WindowStyle Hidden -NonInteractive -InputFormat None";
                     }
+
+                    var policy = string.IsNullOrEmpty(customAction.ExecutionPolicy) ? "RemoteSigned" : customAction.ExecutionPolicy;
+                    var psArguments = $"{customAction.Arguments} -ExecutionPolicy {policy}";
+
+                    // Deferred actions run between InstallInitialize and InstallFinalize, inside the
+                    // installer transaction, so they roll back cleanly. Per-machine (elevated)
+                    // installs run in the system context (Impersonate="no"); per-user installs
+                    // impersonate the running user. Caller can override via -Impersonate.
+                    bool impersonate = customAction.Impersonate ?? !installer.RequiresElevation;
+                    var impersonateValue = impersonate ? "yes" : "no";
 
                     if (customAction.RunOnInstall)
                     {
+                        // Paired rollback action (issue #9): scheduled immediately BEFORE the
+                        // deferred action so Windows Installer reverts it (in reverse order) on
+                        // failure. The rollback script must be a file included in the package.
+                        if (!string.IsNullOrEmpty(customAction.RollbackFileId))
+                        {
+                            var rollbackId = customAction.Id + "ROLLBACK";
+                            productNode.Add(new XElement(wixNamespace + "CustomAction",
+                                new XAttribute("Id", rollbackId),
+                                new XAttribute("Property", "POWERSHELL"),
+                                new XAttribute("ExeCommand", $"{psArguments} -File \"[#{customAction.RollbackFileId}]\" {customAction.RollbackScriptArguments}"),
+                                new XAttribute("Return", "ignore"),
+                                new XAttribute("Execute", "rollback"),
+                                new XAttribute("Impersonate", impersonateValue)));
+
+                            var rollbackSequence = new XElement(wixNamespace + "Custom",
+                                new XAttribute("Action", rollbackId),
+                                new XAttribute("Before", customAction.Id + "INSTALL"));
+                            rollbackSequence.Add("NOT Installed");
+                            installExecuteNode.Add(rollbackSequence);
+                        }
+
                         var customActionNode = new XElement(wixNamespace + "CustomAction",
                           new XAttribute("Id", customAction.Id + "INSTALL"),
                           new XAttribute("Property", "POWERSHELL"),
-                          new XAttribute("ExeCommand", $"{customAction.Arguments} -File \"[#{customAction.FileId}]\" {customAction.ScriptArguments}"),
+                          new XAttribute("ExeCommand", $"{psArguments} -File \"[#{customAction.FileId}]\" {customAction.ScriptArguments}"),
                           new XAttribute("Return", customAction.CheckReturnValue ? "check" : "ignore"),
-                          new XAttribute("Execute", "deferred"));
+                          new XAttribute("Execute", "deferred"),
+                          new XAttribute("Impersonate", impersonateValue));
 
                         productNode.Add(customActionNode);
 
@@ -127,9 +170,10 @@ namespace PSMSI.Xml
                         var customActionNode = new XElement(wixNamespace + "CustomAction",
                           new XAttribute("Id", customAction.Id + "UNINSTALL"),
                           new XAttribute("Property", "POWERSHELL"),
-                          new XAttribute("ExeCommand", $"{customAction.Arguments} -File \"[#{customAction.FileId}]\" {customAction.ScriptArguments}"),
+                          new XAttribute("ExeCommand", $"{psArguments} -File \"[#{customAction.FileId}]\" {customAction.ScriptArguments}"),
                           new XAttribute("Return", customAction.CheckReturnValue ? "check" : "ignore"),
-                          new XAttribute("Execute", "deferred"));
+                          new XAttribute("Execute", "deferred"),
+                          new XAttribute("Impersonate", impersonateValue));
 
                         productNode.Add(customActionNode);
 
