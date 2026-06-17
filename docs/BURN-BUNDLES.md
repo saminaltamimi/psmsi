@@ -68,9 +68,9 @@ that Burn requires — signing the outer EXE alone is not sufficient, because a 
 separate engine executable that code-integrity policy validates independently:
 
 1. `insignia -ib bundle.exe -o burnengine.exe` — detach the engine.
-2. `signtool sign … burnengine.exe` — sign the engine.
+2. Authenticode-sign `burnengine.exe` (via the Windows signing API — no Windows SDK required).
 3. `insignia -ab burnengine.exe bundle.exe -o bundle.exe` — reattach the signed engine.
-4. `signtool sign … bundle.exe` — sign the outer bundle.
+4. Authenticode-sign the outer `bundle.exe`.
 
 Sign your **product MSI** too (via `New-Installer -CertificateThumbprint`, see issue #8) so every
 payload in the chain is individually trusted.

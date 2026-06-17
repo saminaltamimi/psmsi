@@ -3,8 +3,8 @@
 # STIG / WDAC code-integrity policy and avoids SmartScreen "Unknown Publisher" prompts.
 #
 # Replace the thumbprint with your code-signing certificate's SHA1 thumbprint
-# (Get-ChildItem Cert:\CurrentUser\My | Select-Object Subject, Thumbprint).
-# signtool.exe is auto-discovered from the Windows SDK, or pass -SignToolPath.
+# (Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Select-Object Subject, Thumbprint).
+# Signing uses the Windows signing API directly - no Windows SDK / signtool.exe required.
 
 New-Installer -ProductName "My Signed Product" -UpgradeCode '1a73a1be-50e6-4e92-af03-586f4a9d9e82' -Content {
     New-InstallerDirectory -PredefinedDirectory "ProgramFilesFolder" -Content {

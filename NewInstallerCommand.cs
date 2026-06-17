@@ -48,9 +48,10 @@ namespace PSMSI
         // --- Authenticode signing (issue #8) ---
 
         /// <summary>
-        /// SHA1 thumbprint of the code-signing certificate (in a Windows certificate store).
-        /// When supplied, the produced MSI is Authenticode-signed via signtool.exe. The embedded
-        /// cabinet is covered by the MSI signature, so no separate CAB signing pass is required.
+        /// SHA1 thumbprint of the code-signing certificate (in the CurrentUser or LocalMachine "My"
+        /// store). When supplied, the produced MSI is Authenticode-signed via the Windows signing API
+        /// (no Windows SDK / signtool.exe required). The embedded cabinet is covered by the MSI
+        /// signature, so no separate CAB signing pass is required.
         /// </summary>
         [Parameter()]
         public string CertificateThumbprint { get; set; }
@@ -62,11 +63,7 @@ namespace PSMSI
         [Parameter()]
         public string TimestampUrl { get; set; } = "http://timestamp.digicert.com";
 
-        /// <summary>Optional explicit path to signtool.exe. Auto-discovered from the Windows SDK when omitted.</summary>
-        [Parameter()]
-        public string SignToolPath { get; set; }
-
-        /// <summary>File/timestamp digest algorithm used by signtool. Defaults to sha256.</summary>
+        /// <summary>File/timestamp digest algorithm used when signing. Defaults to sha256.</summary>
         [Parameter()]
         [ValidateSet("sha1", "sha256", "sha384", "sha512")]
         public string FileDigestAlgorithm { get; set; } = "sha256";
@@ -99,7 +96,6 @@ namespace PSMSI
                 ProductId = ProductId,
                 CertificateThumbprint = CertificateThumbprint,
                 TimestampUrl = TimestampUrl,
-                SignToolPath = SignToolPath,
                 FileDigestAlgorithm = FileDigestAlgorithm,
                 MsiLogging = MsiLogging
             };
@@ -175,7 +171,6 @@ namespace PSMSI
                     CertificateThumbprint = CertificateThumbprint,
                     TimestampUrl = TimestampUrl,
                     DigestAlgorithm = FileDigestAlgorithm,
-                    SignToolPath = SignToolPath,
                     Verbose = true
                 });
 

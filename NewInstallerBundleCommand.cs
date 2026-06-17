@@ -56,9 +56,6 @@ namespace PSMSI
         public string TimestampUrl { get; set; } = "http://timestamp.digicert.com";
 
         [Parameter]
-        public string SignToolPath { get; set; }
-
-        [Parameter]
         [ValidateSet("sha1", "sha256", "sha384", "sha512")]
         public string FileDigestAlgorithm { get; set; } = "sha256";
 
@@ -147,7 +144,6 @@ namespace PSMSI
                 CertificateThumbprint = CertificateThumbprint,
                 TimestampUrl = TimestampUrl,
                 DigestAlgorithm = FileDigestAlgorithm,
-                SignToolPath = SignToolPath,
                 Verbose = true
             });
 

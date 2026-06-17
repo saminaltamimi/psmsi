@@ -34,7 +34,6 @@ namespace PSMSI.Models
         // --- Authenticode signing (shared with issue #8) ---
         public string CertificateThumbprint { get; set; }
         public string TimestampUrl { get; set; }
-        public string SignToolPath { get; set; }
         public string FileDigestAlgorithm { get; set; } = "sha256";
     }
 }

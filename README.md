@@ -169,7 +169,7 @@ PSMSI can produce packages suited to locked-down (STIG / WDAC / SmartScreen) env
 
 ### Authenticode Signing
 
-`New-Installer` (and `New-InstallerBundle`) accept `-CertificateThumbprint` to Authenticode-sign the produced artifact via `signtool.exe`. The certificate is selected from a Windows certificate store by SHA1 thumbprint, a dual-digest `sha256` signature is applied, and it is RFC3161-timestamped (`-TimestampUrl`, default DigiCert) so the signature survives certificate expiry. signtool is auto-discovered from the Windows SDK or supplied via `-SignToolPath`. The embedded cabinet is covered by the MSI signature. See [examples/10-signed-installer.ps1](examples/10-signed-installer.ps1).
+`New-Installer` (and `New-InstallerBundle`) accept `-CertificateThumbprint` to Authenticode-sign the produced artifact. Signing calls the Windows signing API (`mssign32`) directly — the same code path as `Set-AuthenticodeSignature` — so **no Windows SDK / `signtool.exe` is required**. The certificate is selected from the CurrentUser or LocalMachine `My` store by SHA1 thumbprint, a `sha256` signature is applied, and it is RFC3161-timestamped (`-TimestampUrl`, default DigiCert) so the signature survives certificate expiry. The embedded cabinet is covered by the MSI signature. See [examples/10-signed-installer.ps1](examples/10-signed-installer.ps1).
 
 ### Prerequisite Bundles
 
