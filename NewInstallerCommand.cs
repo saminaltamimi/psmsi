@@ -45,6 +45,39 @@ namespace PSMSI
         [Parameter()]
         public CustomAction[] CustomAction { get; set; }
 
+        // --- Authenticode signing (issue #8) ---
+
+        /// <summary>
+        /// SHA1 thumbprint of the code-signing certificate (in a Windows certificate store).
+        /// When supplied, the produced MSI is Authenticode-signed via signtool.exe. The embedded
+        /// cabinet is covered by the MSI signature, so no separate CAB signing pass is required.
+        /// </summary>
+        [Parameter()]
+        public string CertificateThumbprint { get; set; }
+
+        /// <summary>
+        /// RFC3161 timestamp server URL. When set the signature is timestamped so it survives
+        /// certificate expiry. Defaults to the DigiCert RFC3161 service.
+        /// </summary>
+        [Parameter()]
+        public string TimestampUrl { get; set; } = "http://timestamp.digicert.com";
+
+        /// <summary>Optional explicit path to signtool.exe. Auto-discovered from the Windows SDK when omitted.</summary>
+        [Parameter()]
+        public string SignToolPath { get; set; }
+
+        /// <summary>File/timestamp digest algorithm used by signtool. Defaults to sha256.</summary>
+        [Parameter()]
+        [ValidateSet("sha1", "sha256", "sha384", "sha512")]
+        public string FileDigestAlgorithm { get; set; } = "sha256";
+
+        /// <summary>
+        /// Sets the Windows Installer <c>MsiLogging</c> policy on the package so a verbose log
+        /// (equivalent to <c>/l*v</c>) is written automatically during install/uninstall.
+        /// </summary>
+        [Parameter()]
+        public SwitchParameter MsiLogging { get; set; }
+
         protected override void ProcessRecord()
         {
             var installer = new Models.Installer
@@ -63,7 +96,12 @@ namespace PSMSI
                 UserInterface = UserInterface,
                 AddRemoveProgramsIcon = AddRemoveProgramsIcon,
                 CustomActions = CustomAction,
-                ProductId = ProductId
+                ProductId = ProductId,
+                CertificateThumbprint = CertificateThumbprint,
+                TimestampUrl = TimestampUrl,
+                SignToolPath = SignToolPath,
+                FileDigestAlgorithm = FileDigestAlgorithm,
+                MsiLogging = MsiLogging
             };
 
             if (!OutputDirectory.Exists)
@@ -116,7 +154,40 @@ namespace PSMSI
                 WriteVerbose(result.Output);
             }
 
+            // --- Authenticode signing (issue #8) ---
+            if (!string.IsNullOrEmpty(CertificateThumbprint))
+            {
+                var signTool = new SignTool();
+                var signResult = signTool.Run(new SignToolOptions
+                {
+                    FilePath = msiFile,
+                    CertificateThumbprint = CertificateThumbprint,
+                    TimestampUrl = TimestampUrl,
+                    DigestAlgorithm = FileDigestAlgorithm,
+                    SignToolPath = SignToolPath,
+                    Verbose = true
+                });
 
+                if (!signResult.Success)
+                {
+                    throw new Exception(
+                        "Authenticode signing failed. The unsigned MSI was produced but is NOT signed.\r\n" +
+                        signResult.Output + "\r\n" + signResult.Error);
+                }
+
+                WriteVerbose(signResult.Output);
+                WriteVerbose($"Signed '{msiFile}' with certificate {CertificateThumbprint}. " +
+                             "The embedded cabinet is covered by the MSI signature.");
+            }
+
+            // --- MSI logging guidance (issue #9) ---
+            if (MsiLogging)
+            {
+                WriteVerbose("MsiLogging policy is enabled; Windows Installer writes a verbose log " +
+                             "automatically (see %TEMP% for MSI*.LOG).");
+            }
+            WriteVerbose($"To capture a verbose install log manually, run: " +
+                         $"msiexec /i \"{msiFile}\" /l*v install.log");
         }
     }
 }
