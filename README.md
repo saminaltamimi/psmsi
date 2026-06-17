@@ -216,6 +216,46 @@ New-Installer -ProductName "MyImage" -UpgradeCode (New-Guid) -Version 1.0.0 -Con
 } -OutputDirectory .\installer -RequiresElevation
 ```
 
+## Registry Keys
+
+Use `New-InstallerRegistryKey` to write registry keys and values. Because the write is part of the MSI component model it is installed, repaired and removed by Windows Installer — there is no need for a non-transactional custom action. Place it inside a `Content` block.
+
+```powershell
+New-InstallerDirectory -DirectoryName "My App" -Content {
+    New-InstallerRegistryKey -Root HKLM -Key 'Software\Acme\My App' -Name 'Version' -Value '1.0.0' -Type string
+}
+```
+
+`Root` accepts `HKLM`, `HKCU`, `HKMU` (per install scope), `HKCR` and `HKU`. `Type` accepts `string`, `integer`, `binary`, `expandable` and `multiString`. Omit `Name` to write the key's default value, and omit `Value` to create the key only. See [examples/13-registry-key.ps1](examples/13-registry-key.ps1).
+
+## Windows Services
+
+Use `New-InstallerService` to install and control a Windows service. The supplied executable is installed, registered with the SCM, and started/stopped/removed transactionally during install and uninstall. This requires a per-machine install (`-RequiresElevation`).
+
+```powershell
+New-InstallerDirectory -DirectoryName "My App" -Content {
+    New-InstallerService -Name 'MyAppSvc' -DisplayName 'My App Service' `
+        -Source .\MyService.exe -Start auto -Account 'LocalSystem'
+}
+```
+
+`Start` accepts `auto`, `demand` or `disabled`. Use `-Account`/`-Password` to choose the run-as identity, `-Dependencies` to list prerequisite services, and `-NoStartOnInstall` to install the service without starting it. See [examples/14-windows-service.ps1](examples/14-windows-service.ps1).
+
+## Environment Variables
+
+Use `New-InstallerEnvironmentVariable` to set environment variables or modify `PATH`. The change is applied on install and reverted on uninstall through the MSI component model.
+
+```powershell
+New-InstallerDirectory -DirectoryName "My App" -Id 'INSTALLFOLDER' -Content {
+    # Append the install folder to the system PATH.
+    New-InstallerEnvironmentVariable -Name 'PATH' -Value '[INSTALLFOLDER]' -Append -System
+    # Set a machine-scoped variable.
+    New-InstallerEnvironmentVariable -Name 'MYAPP_HOME' -Value '[INSTALLFOLDER]' -System
+}
+```
+
+Use `-Append`/`-Prepend` to add to the front or back of an existing value (such as `PATH`), `-System` for machine scope (default is the current user), `-Permanent` to leave the variable behind on uninstall, and `-Action remove` to delete a variable. See [examples/15-environment-variable.ps1](examples/15-environment-variable.ps1).
+
 ## User Interfaces
 
 You can customize the user interface of the installer by using the `UserInterface` parameter of `New-Installer` along with `New-InstallerUserInterface`.&#x20;
