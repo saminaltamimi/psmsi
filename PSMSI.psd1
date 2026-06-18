@@ -14,7 +14,10 @@
         'New-InstallerUserInterface',
         'New-InstallerCustomAction',
         'New-InstallerBundle',
-        'New-InstallerPrerequisite'
+        'New-InstallerPrerequisite',
+        'New-InstallerRegistryKey',
+        'New-InstallerService',
+        'New-InstallerEnvironmentVariable'
     )
     PrivateData     = @{
         PSData = @{

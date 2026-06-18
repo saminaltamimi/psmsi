@@ -231,6 +231,13 @@ namespace PSMSI.Xml
             {
                 _files.Add(file.Id, file.Source);
             }
+
+            // A service brings its own executable; register its file id so [#id] references resolve
+            // and ids stay unique.
+            if (item is Models.Service service)
+            {
+                _files.Add(service.FileId, service.Source);
+            }
         }
 
         private void GenerateContentXml(object item, Models.Installer installer, XElement productNode, XElement featureNode, XElement directoryNode)
@@ -245,6 +252,15 @@ namespace PSMSI.Xml
                     break;
                 case nameof(Models.Shortcut):
                     GenerateShortcutXml(item as Models.Shortcut, installer, productNode, featureNode, directoryNode);
+                    break;
+                case nameof(Models.RegistryKey):
+                    GenerateRegistryKeyXml(item as Models.RegistryKey, installer, productNode, featureNode, directoryNode);
+                    break;
+                case nameof(Models.Service):
+                    GenerateServiceXml(item as Models.Service, installer, productNode, featureNode, directoryNode);
+                    break;
+                case nameof(Models.EnvironmentVariable):
+                    GenerateEnvironmentVariableXml(item as Models.EnvironmentVariable, installer, productNode, featureNode, directoryNode);
                     break;
             }
         }
@@ -364,6 +380,152 @@ namespace PSMSI.Xml
 
             parentDirectory.Add(componentXml);
             featureNode.Add(componentRefXml);
+        }
+
+        // --- Registry keys/values (issue #1) ---
+        private void GenerateRegistryKeyXml(Models.RegistryKey registry, Models.Installer installer, XElement productNode, XElement featureNode, XElement parentDirectory)
+        {
+            var componentId = "cmp" + Guid.NewGuid().ToString("n");
+
+            // The registry value is the component KeyPath, so the write installs, repairs and
+            // uninstalls with the component (Guid="*" derives a stable id from that KeyPath).
+            var registryValue = new XElement(wixNamespace + "RegistryValue",
+                new XAttribute("Root", registry.Root),
+                new XAttribute("Key", registry.Key),
+                new XAttribute("Type", registry.Type),
+                new XAttribute("KeyPath", "yes"));
+
+            if (!string.IsNullOrEmpty(registry.Name))
+            {
+                registryValue.Add(new XAttribute("Name", registry.Name));
+            }
+
+            if (registry.Value != null)
+            {
+                registryValue.Add(new XAttribute("Value", registry.Value));
+            }
+
+            var componentXml = new XElement(wixNamespace + "Component",
+                new XAttribute("Id", componentId),
+                new XAttribute("Guid", "*"),
+                registryValue);
+
+            parentDirectory.Add(componentXml);
+            featureNode.Add(new XElement(wixNamespace + "ComponentRef", new XAttribute("Id", componentId)));
+        }
+
+        // --- Windows services (issue #2) ---
+        private void GenerateServiceXml(Models.Service service, Models.Installer installer, XElement productNode, XElement featureNode, XElement parentDirectory)
+        {
+            var componentId = "cmp" + Guid.NewGuid().ToString("n");
+
+            // WiX requires ServiceInstall/ServiceControl to live in the same component as the
+            // service executable, which is the component KeyPath.
+            var fileXml = new XElement(wixNamespace + "File",
+                new XAttribute("Id", service.FileId),
+                new XAttribute("Source", service.Source),
+                new XAttribute("KeyPath", "yes"),
+                new XAttribute("Compressed", "yes"),
+                new XAttribute("Checksum", "yes"));
+
+            var serviceInstall = new XElement(wixNamespace + "ServiceInstall",
+                new XAttribute("Id", "si" + Guid.NewGuid().ToString("n")),
+                new XAttribute("Name", service.Name),
+                new XAttribute("DisplayName", service.DisplayName),
+                new XAttribute("Type", "ownProcess"),
+                new XAttribute("Start", service.Start),
+                new XAttribute("ErrorControl", service.ErrorControl),
+                new XAttribute("Vital", service.Vital ? "yes" : "no"));
+
+            if (!string.IsNullOrEmpty(service.Description))
+            {
+                serviceInstall.Add(new XAttribute("Description", service.Description));
+            }
+            if (!string.IsNullOrEmpty(service.Account))
+            {
+                serviceInstall.Add(new XAttribute("Account", service.Account));
+            }
+            if (!string.IsNullOrEmpty(service.Password))
+            {
+                serviceInstall.Add(new XAttribute("Password", service.Password));
+            }
+            if (!string.IsNullOrEmpty(service.Arguments))
+            {
+                serviceInstall.Add(new XAttribute("Arguments", service.Arguments));
+            }
+            if (service.Interactive)
+            {
+                serviceInstall.Add(new XAttribute("Interactive", "yes"));
+            }
+            if (service.Dependencies != null)
+            {
+                foreach (var dependency in service.Dependencies)
+                {
+                    serviceInstall.Add(new XElement(wixNamespace + "ServiceDependency", new XAttribute("Id", dependency)));
+                }
+            }
+
+            // Stop and remove on uninstall; start on install unless suppressed.
+            var serviceControl = new XElement(wixNamespace + "ServiceControl",
+                new XAttribute("Id", "sc" + Guid.NewGuid().ToString("n")),
+                new XAttribute("Name", service.Name),
+                new XAttribute("Stop", "both"),
+                new XAttribute("Remove", "uninstall"),
+                new XAttribute("Wait", "yes"));
+
+            if (service.StartOnInstall)
+            {
+                serviceControl.Add(new XAttribute("Start", "install"));
+            }
+
+            var componentXml = new XElement(wixNamespace + "Component",
+                new XAttribute("Id", componentId),
+                new XAttribute("Guid", "*"),
+                fileXml,
+                serviceInstall,
+                serviceControl);
+
+            parentDirectory.Add(componentXml);
+            featureNode.Add(new XElement(wixNamespace + "ComponentRef", new XAttribute("Id", componentId)));
+        }
+
+        // --- Environment variables / PATH (issue #3) ---
+        private void GenerateEnvironmentVariableXml(Models.EnvironmentVariable environment, Models.Installer installer, XElement productNode, XElement featureNode, XElement parentDirectory)
+        {
+            var componentId = "cmp" + Guid.NewGuid().ToString("n");
+
+            var environmentXml = new XElement(wixNamespace + "Environment",
+                new XAttribute("Id", "env" + Guid.NewGuid().ToString("n")),
+                new XAttribute("Name", environment.Name),
+                new XAttribute("Action", environment.Action),
+                new XAttribute("Part", environment.Part),
+                new XAttribute("System", environment.System ? "yes" : "no"),
+                new XAttribute("Permanent", environment.Permanent ? "yes" : "no"));
+
+            if (environment.Value != null)
+            {
+                environmentXml.Add(new XAttribute("Value", environment.Value));
+            }
+
+            // An Environment element cannot be a KeyPath, so pair it with a marker registry value
+            // (in the matching hive for the scope) that anchors the component.
+            var root = environment.System ? "HKLM" : "HKCU";
+            var keyPath = new XElement(wixNamespace + "RegistryValue",
+                new XAttribute("Root", root),
+                new XAttribute("Key", $"Software\\{installer.Manufacturer}\\{installer.ProductName}\\Environment"),
+                new XAttribute("Name", environment.Name),
+                new XAttribute("Type", "integer"),
+                new XAttribute("Value", "1"),
+                new XAttribute("KeyPath", "yes"));
+
+            var componentXml = new XElement(wixNamespace + "Component",
+                new XAttribute("Id", componentId),
+                new XAttribute("Guid", "*"),
+                environmentXml,
+                keyPath);
+
+            parentDirectory.Add(componentXml);
+            featureNode.Add(new XElement(wixNamespace + "ComponentRef", new XAttribute("Id", componentId)));
         }
 
         private void GenerateUserInterface(Models.Installer installer, XElement productNode, XElement featureNode, XElement parentDirectory)
