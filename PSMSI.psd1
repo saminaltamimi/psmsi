@@ -20,7 +20,8 @@
         'New-InstallerEnvironmentVariable',
         'New-InstallerCondition',
         'New-InstallerProperty',
-        'New-InstallerFirewallException'
+        'New-InstallerFirewallException',
+        'New-InstallerTransform'
     )
     PrivateData     = @{
         PSData = @{
