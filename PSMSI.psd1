@@ -7,14 +7,12 @@
     Copyright       = '(c) Ironman Software. All rights reserved.'
     Description     = 'Create MSIs with PowerShell.'
     CmdletsToExport = @(
-        'New-Installer',
-        'New-InstallerFile',
-        'New-InstallerShortcut',
-        'New-InstallerDirectory',
-        'New-InstallerUserInterface',
-        'New-InstallerCustomAction',
-        'New-InstallerBundle',
-        'New-InstallerPrerequisite'
+        'New-Installer', 
+        'New-InstallerFile', 
+        'New-InstallerShortcut', 
+        'New-InstallerDirectory', 
+        'New-InstallerUserInterface', 
+        'New-InstallerCustomAction'
     )
     PrivateData     = @{
         PSData = @{

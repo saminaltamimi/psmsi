@@ -14,8 +14,6 @@ Install-Module PSMSI
 
 This module is based on v3 of the [Wix Toolset](https://wixtoolset.org/docs/v3/). There is so much more we could accomplish with this module. It mainly creates WiX XML and runs the WiX tools to generate MSIs. We're very open to PRs and issues. Feel free to check out the WiX documentation for features that could be added. 
 
-The bundled toolset is **pinned to WiX v3.11.1.2318** for reproducibility; `New-Installer` warns if the bundled binaries drift from the pin. See [docs/WIX-VERSION.md](docs/WIX-VERSION.md) for the upgrade policy and [docs/WIX-MIGRATION.md](docs/WIX-MIGRATION.md) for the path to WiX v4/v5.
-
 ## Creating your first installer
 
 The `New-Installer` cmdlet is used to generate an installer. It can contain directories and files for installation. The first step is to define the basic parameters of your installer.
@@ -152,28 +150,6 @@ Runs the custom action during install.&#x20;
 ### RunOnUninstall
 
 Runs the custom action during uninstall.
-
-### ExecutionPolicy, Rollback and Impersonation (hardened actions)
-
-Custom actions run **deferred** so they execute inside the Windows Installer transaction. They no longer hardcode `-ExecutionPolicy Bypass`; the policy is configurable via `-ExecutionPolicy` and defaults to `RemoteSigned` so signed-script policy is honoured under WDAC / Constrained Language Mode. Sign your action scripts and keep this restrictive.
-
-* `-ExecutionPolicy` — PowerShell execution policy for the action (default `RemoteSigned`). Using `Bypass` emits a warning.
-* `-RollbackFileId` / `-RollbackScriptArguments` — a paired rollback script, scheduled immediately before the deferred action, so a failed install is reverted transactionally.
-* `-Impersonate` — force impersonation of the installing user. When omitted, per-machine (`-RequiresElevation`) installs run in the **system context** (`Impersonate="no"`, i.e. LocalSystem) and per-user installs impersonate the user.
-
-`New-Installer -MsiLogging` sets the Windows Installer `MsiLogging` policy so a verbose log (equivalent to `msiexec /l*v`) is written automatically. See [examples/11-hardened-custom-action.ps1](examples/11-hardened-custom-action.ps1).
-
-## Security & STIG Hardening
-
-PSMSI can produce packages suited to locked-down (STIG / WDAC / SmartScreen) environments.
-
-### Authenticode Signing
-
-`New-Installer` (and `New-InstallerBundle`) accept `-CertificateThumbprint` to Authenticode-sign the produced artifact. Signing calls the Windows signing API (`mssign32`) directly — the same code path as `Set-AuthenticodeSignature` — so **no Windows SDK / `signtool.exe` is required**. The certificate is selected from the CurrentUser or LocalMachine `My` store by SHA1 thumbprint, a `sha256` signature is applied, and it is RFC3161-timestamped (`-TimestampUrl`, default DigiCert) so the signature survives certificate expiry. The embedded cabinet is covered by the MSI signature. See [examples/10-signed-installer.ps1](examples/10-signed-installer.ps1).
-
-### Prerequisite Bundles
-
-`New-InstallerBundle` + `New-InstallerPrerequisite` wrap your MSI in a Burn bootstrapper EXE that chains prerequisites (.NET runtime, VC++ redist, ...) ahead of the product, and can dual-sign the bundle (engine + outer EXE) as Burn requires. See [docs/BURN-BUNDLES.md](docs/BURN-BUNDLES.md) and [examples/12-prerequisite-bundle.ps1](examples/12-prerequisite-bundle.ps1).
 
 ## Directories and Files
 
