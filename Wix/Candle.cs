@@ -13,18 +13,22 @@ namespace PSMSI.Wix
     {
         public ToolResult Run(CandleOption options)
         {
-            var assemblyBasePath = Path.GetDirectoryName(GetType().GetTypeInfo().Assembly.Location);
-            var candleexe = Path.Combine(assemblyBasePath, "wix", "bin", "candle.exe");
+            var candleexe = WixToolset.ToolPath("candle.exe");
 
             if (!File.Exists(candleexe))
             {
                 throw new Exception($"File does not exist: {candleexe}");
             }
 
+            // Default extension preserves prior behaviour; callers (e.g. Burn bundles) can add more.
+            var extensions = new List<string> { "WixUtilExtension.dll" };
+            if (options.Extensions != null) extensions.AddRange(options.Extensions);
+            var extArgs = string.Join(" ", extensions.ConvertAll(e => $"-ext {e}"));
+
             var process = new Process();
             process.StartInfo = new ProcessStartInfo();
             process.StartInfo.FileName = candleexe;
-            process.StartInfo.Arguments = $"\"{options.WxsFile}\" -out \"{options.WxsObjFile}\" -ext WixUtilExtension.dll";
+            process.StartInfo.Arguments = $"\"{options.WxsFile}\" -out \"{options.WxsObjFile}\" {extArgs}";
             process.StartInfo.RedirectStandardOutput = true;
             process.StartInfo.RedirectStandardError = true;
             process.StartInfo.UseShellExecute = false;
@@ -47,5 +51,7 @@ namespace PSMSI.Wix
     {
         public string WxsFile { get; set; }
         public string WxsObjFile { get; set; }
+        /// <summary>Additional WiX extensions to load (e.g. "WixBalExtension.dll" for Burn bundles).</summary>
+        public List<string> Extensions { get; set; }
     }
 }
