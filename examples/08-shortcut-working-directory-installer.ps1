@@ -8,7 +8,8 @@ if (!(Test-Path $imagePath)) {
     Set-Content -Path $imagePath -Value $null
 }
 
-New-Installer -ProductName "MyImage" -UpgradeCode (New-Guid) -Version 1.0.0 -Content {
+# Use a STATIC UpgradeCode (issue #7) - New-Guid each build breaks upgrades/patching/repair.
+New-Installer -ProductName "MyImage" -UpgradeCode '8c4d2e07-9f13-4a26-b5e8-1d0a6f73c2bb' -Version 1.0.0 -Content {
     New-InstallerDirectory -PredefinedDirectoryName ProgramFilesFolder -Content {
         New-InstallerDirectory -DirectoryName 'MyDir' -Id 'MyDir' -Content {
             New-InstallerFile -Id 'Image' -Source $imagePath

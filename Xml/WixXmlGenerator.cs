@@ -9,10 +9,18 @@ namespace PSMSI.Xml
     public class WixXmlGenerator
     {
         XNamespace wixNamespace = "http://schemas.microsoft.com/wix/2006/wi";
+        XNamespace fwNamespace = "http://schemas.microsoft.com/wix/FirewallExtension";
         private string _configurableDirectoryId;
+        private bool _usesFirewall;
 
         private Dictionary<string, string> _files;
         private Dictionary<string, string> _directories;
+
+        /// <summary>WiX extensions candle must load for the generated authoring (e.g. firewall, issue #4).</summary>
+        public List<string> RequiredCandleExtensions { get; } = new List<string>();
+
+        /// <summary>WiX extensions light must load for the generated authoring (e.g. firewall, issue #4).</summary>
+        public List<string> RequiredLightExtensions { get; } = new List<string>();
 
         public XDocument Generate(Models.Installer installer)
         {
@@ -67,7 +75,14 @@ namespace PSMSI.Xml
                         powershellProperty,
                         mediaNode,
                         targetDirNode,
-                        new XElement(wixNamespace + "MajorUpgrade", new XAttribute("DowngradeErrorMessage", "A newer version of [ProductName] is already installed.")),
+                        // Explicit major-upgrade semantics (issue #7): block downgrades, allow
+                        // reinstall over the same version, and schedule RemoveExistingProducts
+                        // afterInstallValidate so a failed upgrade leaves the prior version intact.
+                        new XElement(wixNamespace + "MajorUpgrade",
+                            new XAttribute("AllowDowngrades", "no"),
+                            new XAttribute("AllowSameVersionUpgrades", "yes"),
+                            new XAttribute("Schedule", "afterInstallValidate"),
+                            new XAttribute("DowngradeErrorMessage", "A newer version of [ProductName] is already installed.")),
                         featureNode);
 
             if (!string.IsNullOrEmpty(installer.HelpLink))
@@ -93,6 +108,35 @@ namespace PSMSI.Xml
                 productNode.Add(new XElement(wixNamespace + "Property",
                     new XAttribute("Id", "MsiLogging"),
                     new XAttribute("Value", "voicewarmupx")));
+            }
+
+            // Public properties for silent / command-line installs (issue #6). Secure="yes" makes
+            // light add the property to SecureCustomProperties automatically, so it crosses into the
+            // elevated execute sequence (required for per-machine silent installs via MECM/Intune).
+            if (installer.Properties != null)
+            {
+                foreach (var property in installer.Properties)
+                {
+                    var propertyNode = new XElement(wixNamespace + "Property",
+                        new XAttribute("Id", property.Name),
+                        new XAttribute("Secure", property.Secure ? "yes" : "no"));
+                    if (property.Value != null)
+                    {
+                        propertyNode.Add(new XAttribute("Value", property.Value));
+                    }
+                    productNode.Add(propertyNode);
+                }
+            }
+
+            // Launch conditions: fail fast before any change (issue #5).
+            if (installer.LaunchConditions != null)
+            {
+                foreach (var condition in installer.LaunchConditions)
+                {
+                    productNode.Add(new XElement(wixNamespace + "Condition",
+                        new XAttribute("Message", condition.Message),
+                        condition.Expression));
+                }
             }
 
             if (installer.CustomActions != null)
@@ -201,15 +245,18 @@ namespace PSMSI.Xml
 
             foreach (var item in installer.Content)
             {
-                GenerateContentXml(item, installer, productNode, featureNode, targetDirNode);
+                GenerateContentXml(item, installer, productNode, featureNode, targetDirNode, "");
             }
 
             GenerateUserInterface(installer, productNode, featureNode, targetDirNode);
 
-            var document = new XDocument(
-                new XElement(wixNamespace + "Wix", productNode));
+            var wixRoot = new XElement(wixNamespace + "Wix", productNode);
+            if (_usesFirewall)
+            {
+                wixRoot.Add(new XAttribute(XNamespace.Xmlns + "fw", fwNamespace.NamespaceName));
+            }
 
-            return document;
+            return new XDocument(wixRoot);
         }
 
         private void PopulateFileDictionary(object item)
@@ -240,15 +287,15 @@ namespace PSMSI.Xml
             }
         }
 
-        private void GenerateContentXml(object item, Models.Installer installer, XElement productNode, XElement featureNode, XElement directoryNode)
+        private void GenerateContentXml(object item, Models.Installer installer, XElement productNode, XElement featureNode, XElement directoryNode, string installPath)
         {
             switch (item.GetType().Name)
             {
                 case nameof(Models.Directory):
-                    GenerateDirectoryXml(item as Models.Directory, installer, productNode, featureNode, directoryNode);
+                    GenerateDirectoryXml(item as Models.Directory, installer, productNode, featureNode, directoryNode, installPath);
                     break;
                 case nameof(Models.File):
-                    GenerateFileXml(item as Models.File, installer, productNode, featureNode, directoryNode);
+                    GenerateFileXml(item as Models.File, installer, productNode, featureNode, directoryNode, installPath);
                     break;
                 case nameof(Models.Shortcut):
                     GenerateShortcutXml(item as Models.Shortcut, installer, productNode, featureNode, directoryNode);
@@ -262,17 +309,71 @@ namespace PSMSI.Xml
                 case nameof(Models.EnvironmentVariable):
                     GenerateEnvironmentVariableXml(item as Models.EnvironmentVariable, installer, productNode, featureNode, directoryNode);
                     break;
+                case nameof(Models.FirewallException):
+                    GenerateFirewallExceptionXml(item as Models.FirewallException, installer, productNode, featureNode, directoryNode);
+                    break;
             }
         }
 
-        private void GenerateDirectoryXml(Models.Directory directory, Models.Installer installer, XElement productNode, XElement featureNode, XElement parentDirectory)
+        // --- Windows Firewall rules (issue #4) ---
+        private void GenerateFirewallExceptionXml(Models.FirewallException firewall, Models.Installer installer, XElement productNode, XElement featureNode, XElement parentDirectory)
+        {
+            _usesFirewall = true;
+            if (!RequiredCandleExtensions.Contains("WixFirewallExtension.dll")) RequiredCandleExtensions.Add("WixFirewallExtension.dll");
+            if (!RequiredLightExtensions.Contains("WixFirewallExtension")) RequiredLightExtensions.Add("WixFirewallExtension");
+
+            var componentId = "cmp" + Guid.NewGuid().ToString("n");
+
+            var firewallXml = new XElement(fwNamespace + "FirewallException",
+                new XAttribute("Id", "fw" + Guid.NewGuid().ToString("n")),
+                new XAttribute("Name", firewall.Name),
+                new XAttribute("Scope", firewall.Scope),
+                new XAttribute("Profile", firewall.Profile),
+                new XAttribute("IgnoreFailure", firewall.IgnoreFailure ? "yes" : "no"));
+
+            if (!string.IsNullOrEmpty(firewall.Port))
+            {
+                firewallXml.Add(new XAttribute("Port", firewall.Port));
+            }
+            if (!string.IsNullOrEmpty(firewall.Protocol))
+            {
+                firewallXml.Add(new XAttribute("Protocol", firewall.Protocol));
+            }
+            if (!string.IsNullOrEmpty(firewall.Program))
+            {
+                firewallXml.Add(new XAttribute("Program", firewall.Program));
+            }
+
+            // The firewall element cannot be a KeyPath, so anchor the component with a marker
+            // registry value in the matching hive for the install scope.
+            var root = installer.RequiresElevation ? "HKLM" : "HKCU";
+            var keyPath = new XElement(wixNamespace + "RegistryValue",
+                new XAttribute("Root", root),
+                new XAttribute("Key", $"Software\\{installer.Manufacturer}\\{installer.ProductName}\\Firewall"),
+                new XAttribute("Name", firewall.Name),
+                new XAttribute("Type", "integer"),
+                new XAttribute("Value", "1"),
+                new XAttribute("KeyPath", "yes"));
+
+            var componentXml = new XElement(wixNamespace + "Component",
+                new XAttribute("Id", componentId),
+                new XAttribute("Guid", "*"),
+                firewallXml,
+                keyPath);
+
+            parentDirectory.Add(componentXml);
+            featureNode.Add(new XElement(wixNamespace + "ComponentRef", new XAttribute("Id", componentId)));
+        }
+
+        private void GenerateDirectoryXml(Models.Directory directory, Models.Installer installer, XElement productNode, XElement featureNode, XElement parentDirectory, string installPath)
         {
             var directoryXml = new XElement(wixNamespace + "Directory", new XAttribute("Id", directory.Id), new XAttribute("Name", directory.Name));
+            var childPath = installPath + "\\" + directory.Name;
             if (directory.Content != null)
             {
                 foreach (var item in directory.Content)
                 {
-                    GenerateContentXml(item, installer, productNode, featureNode, directoryXml);
+                    GenerateContentXml(item, installer, productNode, featureNode, directoryXml, childPath);
                 }
             }
 
@@ -291,23 +392,59 @@ namespace PSMSI.Xml
             parentDirectory.Add(directoryXml);
         }
 
-        private void GenerateFileXml(Models.File file, Models.Installer installer, XElement productNode, XElement featureNode, XElement parentDirectory)
+        private void GenerateFileXml(Models.File file, Models.Installer installer, XElement productNode, XElement featureNode, XElement parentDirectory, string installPath)
         {
-            var componentId = "cmp" + System.Guid.NewGuid().ToString("n");
+            // Deterministic, content-hashed component identity (issue #7): derive a stable GUID and
+            // id from the upgrade code + install location so they stay constant across builds and
+            // versions (patch/repair depends on this). Previously both were a fresh Guid per build.
+            var fileName = System.IO.Path.GetFileName(file.Source);
+            var seed = $"{installer.UpgradeCode}|{installPath}\\{fileName}";
+            var guid = DeterministicGuid(seed);
+            var componentId = "cmp" + guid.ToString("n");
+
+            // For a per-user install a component that lands in the user profile must use an HKCU
+            // registry KeyPath (ICE38/ICE57, issue #7); a component with both a file and a registry
+            // keypath needs an explicit GUID (which the deterministic value above supplies).
+            // Per-machine installs keep the file as the KeyPath.
+            bool perUser = !installer.RequiresElevation;
+
             var componentXml = new XElement(wixNamespace + "Component",
                 new XAttribute("Id", componentId),
-                new XAttribute("Guid", "*"),
+                new XAttribute("Guid", guid.ToString("D").ToUpperInvariant()),
                 new XElement(wixNamespace + "File",
                     new XAttribute("Id", file.Id),
                     new XAttribute("Source", file.Source),
-                    new XAttribute("KeyPath", "yes"),
+                    new XAttribute("KeyPath", perUser ? "no" : "yes"),
                     new XAttribute("Compressed", "yes"),
                     new XAttribute("Checksum", "yes")));
+
+            if (perUser)
+            {
+                componentXml.Add(new XElement(wixNamespace + "RegistryValue",
+                    new XAttribute("Root", "HKCU"),
+                    new XAttribute("Key", $"Software\\{installer.Manufacturer}\\{installer.ProductName}\\Components"),
+                    new XAttribute("Name", guid.ToString("n")),
+                    new XAttribute("Type", "integer"),
+                    new XAttribute("Value", "1"),
+                    new XAttribute("KeyPath", "yes")));
+            }
 
             var componentRefXml = new XElement(wixNamespace + "ComponentRef", new XAttribute("Id", componentId));
 
             parentDirectory.Add(componentXml);
             featureNode.Add(componentRefXml);
+        }
+
+        /// <summary>
+        /// Derives a stable GUID from a seed string (MD5 of the UTF-8 bytes). Used for
+        /// deterministic, content-hashed component identity (issue #7).
+        /// </summary>
+        private static Guid DeterministicGuid(string seed)
+        {
+            using (var md5 = System.Security.Cryptography.MD5.Create())
+            {
+                return new Guid(md5.ComputeHash(System.Text.Encoding.UTF8.GetBytes(seed)));
+            }
         }
 
         private void GenerateShortcutXml(Models.Shortcut shortcut, Models.Installer installer, XElement productNode, XElement featureNode, XElement parentDirectory)
@@ -363,9 +500,12 @@ namespace PSMSI.Xml
                 productNode.Add(iconXml);
             }
 
+            // Stable component GUID (issue #7): "*" derives a deterministic GUID from the
+            // component KeyPath (the HKCU RegistryValue below) so it stays constant across
+            // versions and patch/repair works. Previously this was a fresh Guid per build.
             var componentXml = new XElement(wixNamespace + "Component",
                 new XAttribute("Id", componentId),
-                new XAttribute("Guid", Guid.NewGuid().ToString()),
+                new XAttribute("Guid", "*"),
                 shortcutXml,
                 new XElement(wixNamespace + "RegistryValue",
                     new XAttribute("Root", "HKCU"),

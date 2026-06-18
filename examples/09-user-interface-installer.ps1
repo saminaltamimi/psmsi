@@ -23,7 +23,8 @@ if (!(Test-Path $licensePath)) {
     Set-Content -Path $licensePath -Value "This is a sample license file for My First Product."
 }
 
-New-Installer -ProductName "My First Product" -UpgradeCode (New-Guid) -Version 1.0.0 -Content {
+# Use a STATIC UpgradeCode (issue #7) - New-Guid each build breaks upgrades/patching/repair.
+New-Installer -ProductName "My First Product" -UpgradeCode 'a1d9f2e6-3b47-4c85-9e02-6f5a8c14d7e3' -Version 1.0.0 -Content {
     New-InstallerDirectory -PredefinedDirectory "ProgramFilesFolder" -Content {
         New-InstallerDirectory -DirectoryName "My First Product" -Content {
             New-InstallerFile -Source $licensePath

@@ -17,7 +17,10 @@
         'New-InstallerPrerequisite',
         'New-InstallerRegistryKey',
         'New-InstallerService',
-        'New-InstallerEnvironmentVariable'
+        'New-InstallerEnvironmentVariable',
+        'New-InstallerCondition',
+        'New-InstallerProperty',
+        'New-InstallerFirewallException'
     )
     PrivateData     = @{
         PSData = @{

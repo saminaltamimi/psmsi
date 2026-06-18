@@ -75,6 +75,12 @@ namespace PSMSI
         [Parameter()]
         public SwitchParameter MsiLogging { get; set; }
 
+        [Parameter()]
+        public Condition[] LaunchCondition { get; set; }
+
+        [Parameter()]
+        public Property[] Property { get; set; }
+
         protected override void ProcessRecord()
         {
             var installer = new Models.Installer
@@ -97,7 +103,9 @@ namespace PSMSI
                 CertificateThumbprint = CertificateThumbprint,
                 TimestampUrl = TimestampUrl,
                 FileDigestAlgorithm = FileDigestAlgorithm,
-                MsiLogging = MsiLogging
+                MsiLogging = MsiLogging,
+                LaunchConditions = LaunchCondition,
+                Properties = Property
             };
 
             if (!OutputDirectory.Exists)
@@ -129,7 +137,8 @@ namespace PSMSI
             var candleOptions = new CandleOption
             {
                 WxsFile = wxsFile,
-                WxsObjFile = wxsObjFile
+                WxsObjFile = wxsObjFile,
+                Extensions = generator.RequiredCandleExtensions
             };
 
             var result = candle.Run(candleOptions);
@@ -147,7 +156,8 @@ namespace PSMSI
             {
                 MsiFileName = msiFile,
                 OutputDirectory = OutputDirectory.FullName,
-                WixObjFile = wxsObjFile
+                WixObjFile = wxsObjFile,
+                Extensions = generator.RequiredLightExtensions
             };
 
             result = light.Run(lightOptions);

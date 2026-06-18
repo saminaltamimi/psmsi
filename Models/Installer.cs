@@ -29,5 +29,11 @@ namespace PSMSI.Models
 
         // --- MSI verbose logging policy (issue #9) ---
         public bool MsiLogging { get; set; }
+
+        /// <summary>Launch conditions checked before any install change (issue #5).</summary>
+        public Condition[] LaunchConditions { get; set; }
+
+        /// <summary>Public properties for command-line / silent installs (issue #6).</summary>
+        public Property[] Properties { get; set; }
     }
 }

@@ -1,0 +1,45 @@
+name: Build Module
+
+on:
+  push:
+    branches: [ "**" ]
+  pull_request:
+    branches: [ "**" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Install .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 8.0.x
+
+    - name: Restore
+      run: dotnet restore
+
+    - name: Build module
+      run: dotnet build -c Release -o PSMSI
+
+    - name: Smoke test (import + exported cmdlets)
+      shell: pwsh
+      run: |
+        Import-Module .\PSMSI\PSMSI.psd1 -ErrorAction Stop
+        $cmds = (Get-Command -Module PSMSI).Name | Sort-Object
+        Write-Host "Exported cmdlets:`n$($cmds -join "`n")"
+        if ($cmds.Count -lt 1) { throw "No cmdlets were exported from the module." }
+        if ('New-Installer' -notin $cmds) { throw "New-Installer was not exported." }
+        Write-Host "Module imported with $($cmds.Count) cmdlets."
+
+    - name: Upload module artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: PSMSI-module
+        path: PSMSI/
+        if-no-files-found: error
