@@ -21,5 +21,13 @@ namespace PSMSI.Models
         public FileInfo AddRemoveProgramsIcon { get; set; }
         public CustomAction[] CustomActions { get; set; }
         public string ProductId { get; set; } = "*";
+
+        // --- Authenticode signing (issue #8) ---
+        public string CertificateThumbprint { get; set; }
+        public string TimestampUrl { get; set; }
+        public string FileDigestAlgorithm { get; set; } = "sha256";
+
+        // --- MSI verbose logging policy (issue #9) ---
+        public bool MsiLogging { get; set; }
     }
 }
